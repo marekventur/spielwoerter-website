@@ -68,3 +68,29 @@ test("partner API: an upsert for a removed word proposes it again instead of a l
     { word: "hund", action: "change_description" },
   ]);
 });
+
+test("partner API: re-proposing a removed word is never auto-approved", async ({ request }) => {
+  seedUser(TEST_MOD_EMAIL, { isModerator: true });
+  const post = (word: string, author: string, supporters: string[]) =>
+    request.post("/api/partner/suggestions", {
+      headers: { "x-api-key": "test_partner-key" },
+      data: { suggestions: [{ word, action: "upsert", author_email: author, supporters, payload: { description: "neu" } }] },
+    });
+  const status = (word: string) =>
+    (getTestDb().prepare("SELECT status FROM suggestions WHERE word = ?").get(word) as { status: string }).status;
+
+  // two supporters would normally auto-approve
+  await post("falsch", "partner-user@example.test", ["a@example.test", "b@example.test"]);
+  expect(status("falsch")).toBe("pending_review");
+
+  // so would a moderator as author
+  cleanDb();
+  seedWords();
+  seedUser(TEST_MOD_EMAIL, { isModerator: true });
+  await post("falsch", TEST_MOD_EMAIL, []);
+  expect(status("falsch")).toBe("pending_review");
+
+  // an ordinary change with two supporters is still auto-approved
+  await post("hund", "partner-user@example.test", ["a@example.test", "b@example.test"]);
+  expect(status("hund")).toBe("moderator_approved");
+});

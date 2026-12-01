@@ -210,7 +210,10 @@ partnerRouter.post("/suggestions", (req, res) => {
     const netSupport = supporters.length - opposers.length;
     // Auto-approve when the community vote clears the threshold, or when the
     // author is a moderator (their own bridge submissions need no further review).
-    const autoApprove = netSupport >= 2 || isModerator;
+    // Never for a word that moderators removed: putting it back is a reversal
+    // of their decision, so it always waits for a moderator's review.
+    const reAddsRemovedWord = internalAction === "add" && wordRow?.in_list === "rejected";
+    const autoApprove = !reAddsRemovedWord && (netSupport >= 2 || isModerator);
 
     if (conflict && !autoApprove) {
       results.push({ word, action, status: "skipped", reason: "conflict" });
