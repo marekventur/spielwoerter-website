@@ -3,6 +3,7 @@ import { getDb } from "../../lib/db.js";
 import { normalise, upper } from "../../lib/normalise.js";
 import { priorDecision } from "../../lib/prior-decisions.js";
 import { requireUser } from "../http-auth.js";
+import { NOT_LISTED_ERROR } from "../../lib/pipeline.js";
 
 const LIMIT_USER = 100;
 const LIMIT_MODERATOR = 500;
@@ -74,9 +75,13 @@ batchRouter.post("/", (req, res) => {
   // change_description needs the word in the list; add needs it absent.
   for (const { word, type } of validated) {
     if (type === "change_description") {
-      const exists = db.prepare("SELECT 1 FROM words WHERE word = ?").get(word);
-      if (!exists) {
+      const row = db.prepare("SELECT in_list FROM words WHERE word = ?").get(word) as { in_list: string } | undefined;
+      if (!row) {
         res.status(400).json({ error: `Wort nicht gefunden: "${word}"` });
+        return;
+      }
+      if (row.in_list === "rejected") {
+        res.status(400).json({ error: `${upper(word)}: ${NOT_LISTED_ERROR}` });
         return;
       }
     } else if (type === "add") {

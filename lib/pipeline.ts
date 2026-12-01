@@ -6,3 +6,11 @@
  */
 export const IN_PIPELINE_SQL = `(status IN ('draft', 'pending_review', 'ai_approved', 'needs_moderator')
   OR (status = 'moderator_approved' AND synced_at IS NULL))`;
+
+/**
+ * Answer to a description/base change for a word that was removed from the
+ * list. The sync applies such changes only to listed words, so on a removed
+ * word the change would be approved, appear in the change log and do nothing.
+ */
+export const NOT_LISTED_ERROR =
+  "Dieses Wort wurde aus der Liste entfernt. Beschreibung und Grundform lassen sich erst ändern, wenn es wieder aufgenommen ist: Bitte schlage es neu vor.";

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { getDb } from "../../lib/db.js";
 import { normalise, upper } from "../../lib/normalise.js";
 import { priorDecision } from "../../lib/prior-decisions.js";
-import { IN_PIPELINE_SQL } from "../../lib/pipeline.js";
+import { IN_PIPELINE_SQL, NOT_LISTED_ERROR } from "../../lib/pipeline.js";
 import { requireUser } from "../http-auth.js";
 
 /** Lemma: if base equals the word, omit base (stored as null on sync). */
@@ -74,11 +74,15 @@ suggestionsRouter.post("/", (req, res) => {
   const wordLower = word.toLowerCase();
 
   if (action === "change_description") {
-    const exists = db
-      .prepare("SELECT 1 FROM words WHERE word = ?")
-      .get(wordLower);
-    if (!exists) {
+    const row = db
+      .prepare("SELECT in_list FROM words WHERE word = ?")
+      .get(wordLower) as { in_list: string } | undefined;
+    if (!row) {
       res.status(400).json({ error: "Wort nicht gefunden" });
+      return;
+    }
+    if (row.in_list === "rejected") {
+      res.status(400).json({ error: NOT_LISTED_ERROR });
       return;
     }
     const descTrim = (payload?.description ?? "").trim();
