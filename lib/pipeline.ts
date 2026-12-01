@@ -14,3 +14,7 @@ export const IN_PIPELINE_SQL = `(status IN ('draft', 'pending_review', 'ai_appro
  */
 export const NOT_LISTED_ERROR =
   "Dieses Wort wurde aus der Liste entfernt. Beschreibung und Grundform lassen sich erst ändern, wenn es wieder aufgenommen ist: Bitte schlage es neu vor.";
+
+/** Same, for PowerEdit batches, which cannot re-add a removed word themselves. */
+export const NOT_LISTED_BATCH_ERROR =
+  "Dieses Wort wurde aus der Liste entfernt. Beschreibung und Grundform lassen sich erst ändern, wenn es wieder aufgenommen ist. Es kann auf seiner Wortseite neu vorgeschlagen werden; bitte nimm die Änderung hier heraus.";

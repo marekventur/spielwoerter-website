@@ -3,7 +3,7 @@ import { getDb } from "../../lib/db.js";
 import { normalise, upper } from "../../lib/normalise.js";
 import { priorDecision } from "../../lib/prior-decisions.js";
 import { requireUser } from "../http-auth.js";
-import { NOT_LISTED_ERROR } from "../../lib/pipeline.js";
+import { NOT_LISTED_BATCH_ERROR } from "../../lib/pipeline.js";
 
 const LIMIT_USER = 100;
 const LIMIT_MODERATOR = 500;
@@ -81,7 +81,7 @@ batchRouter.post("/", (req, res) => {
         return;
       }
       if (row.in_list === "rejected") {
-        res.status(400).json({ error: `${upper(word)}: ${NOT_LISTED_ERROR}` });
+        res.status(400).json({ error: `${upper(word)}: ${NOT_LISTED_BATCH_ERROR}` });
         return;
       }
     } else if (type === "add") {

@@ -44,6 +44,27 @@ test("batch: one change on a removed word refuses the whole batch", async ({ req
     ] },
   });
   expect(res.status()).toBe(400);
-  expect((await res.json()).error).toContain("FALSCH");
+  const error = (await res.json()).error as string;
+  expect(error).toContain("FALSCH");
+  // batches cannot re-add a removed word, so the hint points to the word page
+  expect(error).toContain("auf seiner Wortseite");
   expect(count("hund") + count("falsch")).toBe(0);
+});
+
+test("partner API: an upsert for a removed word proposes it again instead of a lost change", async ({ request }) => {
+  const res = await request.post("/api/partner/suggestions", {
+    headers: { "x-api-key": "test_partner-key" },
+    data: { suggestions: [
+      { word: "falsch", action: "upsert", author_email: "partner-user@example.test", payload: { description: "neu" } },
+      { word: "hund", action: "upsert", author_email: "partner-user@example.test", payload: { description: "neu" } },
+    ] },
+  });
+  expect(res.status()).toBe(200);
+  const actions = getTestDb()
+    .prepare("SELECT word, action FROM suggestions WHERE word IN ('falsch', 'hund') ORDER BY word")
+    .all();
+  expect(actions).toEqual([
+    { word: "falsch", action: "add" },
+    { word: "hund", action: "change_description" },
+  ]);
 });

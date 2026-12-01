@@ -36,6 +36,8 @@ export default defineConfig({
       INBOUND_SECRET: "test-inbound-secret, old-inbound-secret",
       MAILGUN_DOMAIN: "mail.test",
       DISKUSSION_ADDRESS: "moderatoren-test@mail.test",
+      // Partner API: a test-only key, which also keeps real keys from .env out.
+      APPROVED_THIRD_PARTY_API_KEYS: "test_partner-key",
     },
   },
 });

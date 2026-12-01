@@ -138,7 +138,11 @@ partnerRouter.post("/suggestions", (req, res) => {
     }
 
     // --- Resolve internal action ---
-    const wordExists = db.prepare("SELECT 1 FROM words WHERE word = ?").get(word);
+    // "In the list" means accepted or uncertain. A removed (rejected) word is
+    // still in the words table, but a description change for it would be
+    // approved and then ignored by the sync, so an upsert proposes it again.
+    const wordRow = db.prepare("SELECT in_list FROM words WHERE word = ?").get(word) as { in_list: string } | undefined;
+    const wordExists = wordRow !== undefined && wordRow.in_list !== "rejected";
     let internalAction: "add" | "remove" | "change_description";
     if (action === "remove") {
       internalAction = "remove";
