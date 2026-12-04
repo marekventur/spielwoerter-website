@@ -8,8 +8,12 @@ import { marked } from "marked";
  * On fetch failure the stale copy keeps serving and the next attempt waits a
  * full interval. Before the first successful fetch there is no copy to serve
  * (the page gets null); attempts are then a minute apart, so a restart during
- * a GitHub outage does not start a fetch on every page view. Page views that
- * arrive while a fetch is running share it.
+ * a GitHub outage does not start a fetch on every page view.
+ *
+ * A page view never waits for GitHub when a copy exists: it gets the copy,
+ * and a due refresh runs in the background (so the view that triggers a
+ * refresh still sees the old text; the next one sees the new). Only views
+ * with no copy at all wait, and they share the one running fetch.
  * The markdown is trusted (our own repo), so no sanitizer is needed.
  */
 const TTL_MS = 15 * 60 * 1000;
@@ -23,12 +27,18 @@ let lastAttempt = 0;
 let inFlight: Promise<RegelnContent | null> | null = null;
 
 export async function getRegelnHtml(): Promise<RegelnContent | null> {
-  if (Date.now() - lastAttempt < (cache ? TTL_MS : RETRY_WITHOUT_COPY_MS)) return inFlight ?? cache;
-  lastAttempt = Date.now();
-  inFlight = fetchRegeln().finally(() => {
-    inFlight = null;
-  });
-  return inFlight;
+  if (Date.now() - lastAttempt >= (cache ? TTL_MS : RETRY_WITHOUT_COPY_MS)) {
+    lastAttempt = Date.now();
+    // fetchRegeln never rejects (it catches and returns the copy it has), so
+    // leaving this promise unawaited cannot become an unhandled rejection.
+    inFlight = fetchRegeln().finally(() => {
+      inFlight = null;
+    });
+  }
+  // With a copy, answer at once and let the refresh finish in the background;
+  // the next page view gets the new text. Only without any copy is there
+  // something worth waiting for.
+  return cache ?? inFlight;
 }
 
 async function fetchRegeln(): Promise<RegelnContent | null> {
