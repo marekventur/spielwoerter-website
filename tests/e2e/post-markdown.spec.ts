@@ -8,7 +8,7 @@ import { cleanDb, seedWords, seedUser } from "../helpers/seed";
 import { loginAs, loginViaApi } from "../helpers/auth";
 import { getTestDb } from "../helpers/db";
 import { TEST_MOD_EMAIL } from "../helpers/test-config";
-import { postToHtml } from "../../lib/post-markdown";
+import { documentToHtml, postToHtml } from "../../lib/post-markdown";
 import { clampMailBody, MAX_MESSAGE_LENGTH, MAX_POST_LENGTH } from "../../lib/topics";
 
 const REL = 'rel="noopener noreferrer nofollow ugc"';
@@ -90,6 +90,30 @@ test("hostile sizes stay cheap: trailing brackets, deep quotes, overlong mail", 
   expect(clampMailBody("kurz", MAX_POST_LENGTH)).toBe("kurz");
   // word threads have the smaller limit their web form enforces
   expect(clampMailBody("a".repeat(MAX_POST_LENGTH), MAX_MESSAGE_LENGTH).length).toBe(MAX_MESSAGE_LENGTH);
+});
+
+test("the rules page renders standard Markdown, but no raw HTML, unsafe links or images", () => {
+  const html = documentToHtml(
+    "# Regeln\n\n**fett** und *kursiv*\n\n1. eins\n   - a. unter\n\n[Duden](https://www.duden.de)\n\n" +
+      '<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1)) ![b](https://e.x/a.png)'
+  );
+  // ordinary Markdown, including single-asterisk italics (unlike posts)
+  expect(html).toContain("<h1>Regeln</h1>");
+  expect(html).toContain("<strong>fett</strong> und <em>kursiv</em>");
+  expect(html).toContain("<ol>");
+  expect(html).toContain(`<a href="https://www.duden.de" target="_blank" ${REL}`);
+  // nothing executable
+  expect(html).not.toMatch(/<script|<img|onerror=alert\(1\)>|href="javascript/i);
+  expect(html).toContain("&lt;script&gt;");
+  expect(html).toContain('href="https://e.x/a.png"');
+
+  // same-page links stay links (and in the tab); relative ones become text
+  const links = documentToHtml("[oben](#ii-beugungsregeln) [README](README.md) [x](#\" onclick=\"alert(1))");
+  expect(links).toContain('<a href="#ii-beugungsregeln">oben</a>');
+  expect(links).not.toContain("README.md\"");
+  expect(links).not.toContain("<a href=\"#\"");
+  // deep quote nesting is capped, as for posts
+  expect(() => documentToHtml("> ".repeat(5_000) + "x")).not.toThrow();
 });
 
 test("the thread page renders a Markdown post", async ({ page, request }) => {
