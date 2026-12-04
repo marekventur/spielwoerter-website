@@ -1,4 +1,4 @@
-import { marked } from "marked";
+import { documentToHtml } from "./post-markdown.js";
 
 /**
  * /regeln renders REGELN.md from the wordlist repo — one source of truth for
@@ -14,7 +14,10 @@ import { marked } from "marked";
  * and a due refresh runs in the background (so the view that triggers a
  * refresh still sees the old text; the next one sees the new). Only views
  * with no copy at all wait, and they share the one running fetch.
- * The markdown is trusted (our own repo), so no sanitizer is needed.
+ * The file can be edited by everyone with write access to that repo, and
+ * /regeln shares its origin with the moderation and admin pages, so it is
+ * rendered like user content: no raw HTML, only http(s)/mailto links, no
+ * images (lib/post-markdown.ts).
  */
 const TTL_MS = 15 * 60 * 1000;
 const RETRY_WITHOUT_COPY_MS = 60 * 1000;
@@ -51,7 +54,7 @@ async function fetchRegeln(): Promise<RegelnContent | null> {
     );
     if (!res.ok) throw new Error(`REGELN.md fetch failed: ${res.status}`);
     const markdown = await res.text();
-    const html = await marked.parse(markdown);
+    const html = documentToHtml(markdown);
     cache = { html, fetchedAt: Date.now() };
     return cache;
   } catch (err) {

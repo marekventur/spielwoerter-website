@@ -12,7 +12,7 @@
  * - images are not loaded (that would tell their server who reads the
  *   thread), they become a link to the image.
  */
-import { Marked, type Tokens } from "marked";
+import { Marked, type RendererObject, type Tokens } from "marked";
 import { MAX_POST_LENGTH } from "./topics.js";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -40,6 +40,25 @@ function anchor(href: string, innerHtml: string, title?: string | null): string 
   return `<a href="${escapeHtml(href.trim())}"${t} ${LINK_ATTRS}>${innerHtml}</a>`;
 }
 
+/**
+ * What makes rendering safe for content we did not write: raw HTML is shown
+ * as text, links must be http(s)/mailto and carry no referrer, images become
+ * links. Shared by discussion posts and the rules page.
+ */
+const safeRenderer: RendererObject = {
+  html(token: Tokens.HTML | Tokens.Tag) {
+    return escapeHtml(token.text);
+  },
+  link(token: Tokens.Link) {
+    // An image inside a link is itself a link here: keep one, not nested <a>s.
+    const inner = this.parser.parseInline(token.tokens).replace(/<\/?a\b[^>]*>/g, "");
+    return anchor(token.href, inner, token.title);
+  },
+  image(token: Tokens.Image) {
+    return anchor(token.href, `🖼 ${escapeHtml(token.text || token.href)}`, token.title);
+  },
+};
+
 const md = new Marked({ gfm: true, breaks: true, async: false });
 md.use({
   tokenizer: {
@@ -65,20 +84,19 @@ md.use({
       return false;
     },
   },
-  renderer: {
-    html(token: Tokens.HTML | Tokens.Tag) {
-      return escapeHtml(token.text);
-    },
-    link(token: Tokens.Link) {
-      // An image inside a link is itself a link here: keep one, not nested <a>s.
-      const inner = this.parser.parseInline(token.tokens).replace(/<\/?a\b[^>]*>/g, "");
-      return anchor(token.href, inner, token.title);
-    },
-    image(token: Tokens.Image) {
-      return anchor(token.href, `🖼 ${escapeHtml(token.text || token.href)}`, token.title);
-    },
-  },
+  renderer: safeRenderer,
 });
+
+/**
+ * Standard Markdown (no post-specific quirks) with the same safety rules, for
+ * documents such as REGELN.md that people outside this codebase can edit.
+ */
+const doc = new Marked({ gfm: true, async: false });
+doc.use({ renderer: safeRenderer });
+
+export function documentToHtml(markdown: string): string {
+  return doc.parse(markdown) as string;
+}
 
 // marked recurses once per quote level; thousands of "> > > …" overflow the
 // stack. Nobody quotes more than a few levels deep, so cap the run at 10.
