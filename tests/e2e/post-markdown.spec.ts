@@ -106,6 +106,14 @@ test("the rules page renders standard Markdown, but no raw HTML, unsafe links or
   expect(html).not.toMatch(/<script|<img|onerror=alert\(1\)>|href="javascript/i);
   expect(html).toContain("&lt;script&gt;");
   expect(html).toContain('href="https://e.x/a.png"');
+
+  // same-page links stay links (and in the tab); relative ones become text
+  const links = documentToHtml("[oben](#ii-beugungsregeln) [README](README.md) [x](#\" onclick=\"alert(1))");
+  expect(links).toContain('<a href="#ii-beugungsregeln">oben</a>');
+  expect(links).not.toContain("README.md\"");
+  expect(links).not.toContain("<a href=\"#\"");
+  // deep quote nesting is capped, as for posts
+  expect(() => documentToHtml("> ".repeat(5_000) + "x")).not.toThrow();
 });
 
 test("the thread page renders a Markdown post", async ({ page, request }) => {

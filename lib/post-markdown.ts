@@ -1,12 +1,13 @@
 /**
- * Discussion posts (/diskussion/:id) as safe HTML.
+ * Safe HTML from Markdown that people outside this codebase write: discussion
+ * posts (/diskussion/:id) and the rules page (REGELN.md, lib/regeln.ts).
  *
  * Posts written on the site are Markdown (GFM, single newlines kept as line
  * breaks, bare URLs linked). Posts that came in by email are plain text: only
  * their URLs are linked, since Markdown would mangle them (a "--" signature
  * line turns the line above into a heading).
  *
- * Unlike lib/regeln.ts this is user content, so:
+ * All of it is user content, so:
  * - raw HTML is never passed through, it is shown as text;
  * - links must be http(s) or mailto, open in a new tab and send no referrer;
  * - images are not loaded (that would tell their server who reads the
@@ -91,16 +92,28 @@ md.use({
  * Standard Markdown (no post-specific quirks) with the same safety rules, for
  * documents such as REGELN.md that people outside this codebase can edit.
  */
-const doc = new Marked({ gfm: true, async: false });
-doc.use({ renderer: safeRenderer });
-
-export function documentToHtml(markdown: string): string {
-  return doc.parse(markdown) as string;
-}
-
 // marked recurses once per quote level; thousands of "> > > …" overflow the
 // stack. Nobody quotes more than a few levels deep, so cap the run at 10.
 const DEEP_QUOTE = /^((?:[ \t]*>){10})(?:[ \t]*>)+/gm;
+
+const doc = new Marked({ gfm: true, async: false });
+doc.use({
+  renderer: {
+    ...safeRenderer,
+    link(token: Tokens.Link) {
+      // A link to a place on the same page ("#abschnitt") is harmless and
+      // stays in the tab. Everything else follows the shared rules; relative
+      // links have no meaning outside the repository and become plain text.
+      if (/^#[\w\-äöüÄÖÜß.]*$/.test(token.href))
+        return `<a href="${escapeHtml(token.href)}">${this.parser.parseInline(token.tokens)}</a>`;
+      return safeRenderer.link!.call(this, token);
+    },
+  },
+});
+
+export function documentToHtml(markdown: string): string {
+  return doc.parse(markdown.replace(DEEP_QUOTE, "$1")) as string;
+}
 
 export function markdownToHtml(body: string): string {
   try {
