@@ -1,18 +1,19 @@
 /**
- * Discussion posts (/diskussion/:id) as safe HTML.
+ * Safe HTML from Markdown that people outside this codebase write: discussion
+ * posts (/diskussion/:id) and the rules page (REGELN.md, lib/regeln.ts).
  *
  * Posts written on the site are Markdown (GFM, single newlines kept as line
  * breaks, bare URLs linked). Posts that came in by email are plain text: only
  * their URLs are linked, since Markdown would mangle them (a "--" signature
  * line turns the line above into a heading).
  *
- * Unlike lib/regeln.ts this is user content, so:
+ * All of it is user content, so:
  * - raw HTML is never passed through, it is shown as text;
  * - links must be http(s) or mailto, open in a new tab and send no referrer;
  * - images are not loaded (that would tell their server who reads the
  *   thread), they become a link to the image.
  */
-import { Marked, type Tokens } from "marked";
+import { Marked, type RendererObject, type Tokens } from "marked";
 import { MAX_POST_LENGTH } from "./topics.js";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -40,6 +41,25 @@ function anchor(href: string, innerHtml: string, title?: string | null): string 
   return `<a href="${escapeHtml(href.trim())}"${t} ${LINK_ATTRS}>${innerHtml}</a>`;
 }
 
+/**
+ * What makes rendering safe for content we did not write: raw HTML is shown
+ * as text, links must be http(s)/mailto and carry no referrer, images become
+ * links. Shared by discussion posts and the rules page.
+ */
+const safeRenderer: RendererObject = {
+  html(token: Tokens.HTML | Tokens.Tag) {
+    return escapeHtml(token.text);
+  },
+  link(token: Tokens.Link) {
+    // An image inside a link is itself a link here: keep one, not nested <a>s.
+    const inner = this.parser.parseInline(token.tokens).replace(/<\/?a\b[^>]*>/g, "");
+    return anchor(token.href, inner, token.title);
+  },
+  image(token: Tokens.Image) {
+    return anchor(token.href, `🖼 ${escapeHtml(token.text || token.href)}`, token.title);
+  },
+};
+
 const md = new Marked({ gfm: true, breaks: true, async: false });
 md.use({
   tokenizer: {
@@ -65,24 +85,35 @@ md.use({
       return false;
     },
   },
+  renderer: safeRenderer,
+});
+
+/**
+ * Standard Markdown (no post-specific quirks) with the same safety rules, for
+ * documents such as REGELN.md that people outside this codebase can edit.
+ */
+// marked recurses once per quote level; thousands of "> > > …" overflow the
+// stack. Nobody quotes more than a few levels deep, so cap the run at 10.
+const DEEP_QUOTE = /^((?:[ \t]*>){10})(?:[ \t]*>)+/gm;
+
+const doc = new Marked({ gfm: true, async: false });
+doc.use({
   renderer: {
-    html(token: Tokens.HTML | Tokens.Tag) {
-      return escapeHtml(token.text);
-    },
+    ...safeRenderer,
     link(token: Tokens.Link) {
-      // An image inside a link is itself a link here: keep one, not nested <a>s.
-      const inner = this.parser.parseInline(token.tokens).replace(/<\/?a\b[^>]*>/g, "");
-      return anchor(token.href, inner, token.title);
-    },
-    image(token: Tokens.Image) {
-      return anchor(token.href, `🖼 ${escapeHtml(token.text || token.href)}`, token.title);
+      // A link to a place on the same page ("#abschnitt") is harmless and
+      // stays in the tab. Everything else follows the shared rules; relative
+      // links have no meaning outside the repository and become plain text.
+      if (/^#[\w\-äöüÄÖÜß.]*$/.test(token.href))
+        return `<a href="${escapeHtml(token.href)}">${this.parser.parseInline(token.tokens)}</a>`;
+      return safeRenderer.link!.call(this, token);
     },
   },
 });
 
-// marked recurses once per quote level; thousands of "> > > …" overflow the
-// stack. Nobody quotes more than a few levels deep, so cap the run at 10.
-const DEEP_QUOTE = /^((?:[ \t]*>){10})(?:[ \t]*>)+/gm;
+export function documentToHtml(markdown: string): string {
+  return doc.parse(markdown.replace(DEEP_QUOTE, "$1")) as string;
+}
 
 export function markdownToHtml(body: string): string {
   try {
