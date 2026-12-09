@@ -1,3 +1,8 @@
+// Everything this process creates (the database, its WAL, backup copies) is
+// readable by its own user only. Nothing imported below opens a file at
+// import time, so this takes effect before the first one is created.
+process.umask(0o077);
+
 import "dotenv/config";
 import compression from "compression";
 import express from "express";

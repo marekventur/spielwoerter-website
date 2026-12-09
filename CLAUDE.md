@@ -73,6 +73,21 @@ draft ──(idle, lib/promotion.ts job)──► pending_review ──► needs
 
 `lib/schema.ts` runs on every startup: `CREATE TABLE IF NOT EXISTS` plus pragma-guarded `ALTER TABLE ADD COLUMN` blocks. Add new columns the same way. When adding a table with a foreign key, also add it to `cleanDb()` in `tests/helpers/seed.ts` *before* its referenced tables (FK delete order).
 
+### Production does not run as root
+
+On vps3, `pm2-root` starts the app as its own system user, `spielwoerter-de` (pm2 `uid`/`gid` in `ecosystem.config.cjs`; `post_deploy.sh` creates the user and sets ownership on every deploy):
+
+| What | Owner and mode | The app can |
+|---|---|---|
+| code, `node_modules`, `build` | `root:root` | read |
+| `data/` (`app.db` and its WAL) | `spielwoerter-de` `700` | read and write |
+| `.env` | `root:spielwoerter-de` `640` | read |
+
+- Anything the app writes goes under `data/` (or a private folder in `/tmp`, as the sync job's git clone does). The backup's temporary copy is in `data/`, not `/tmp`.
+- The deploy workflow writes `.env` with that owner and mode, and derives the user name from `NAME` the same way `post_deploy.sh` does. Change one only with the other.
+- The deploy fails if the app is not running as that user afterwards, or does not answer on its port.
+- Scripts that open the live database (`npm run sync:pull`, `mail:suppressions`) must run as the app user: `runuser -u spielwoerter-de -- env HOME="$PWD/data" NODE_ENV=production npm run <script>`. `lib/db.ts` refuses root whenever the folder holding the database belongs to another user.
+
 ## Conventions
 
 - `Button` (`app/components/ui/button.tsx`) accepts a `to` prop for React Router links — don't wrap it in `<Link>`.

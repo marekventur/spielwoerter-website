@@ -76,8 +76,15 @@ jobs:
           done
           NAME=$(grep '^NAME=' app.config | cut -d= -f2-)
           SSH_OPTS=(-i "$key_file" -o StrictHostKeyChecking=accept-new)
-          # Root-only at rest (600); chmod too, as umask does not touch an existing file.
+          # The app runs as its own system user (see post_deploy.sh), named
+          # after NAME the same way post_deploy.sh names it. Once that user
+          # exists, .env must stay readable to it (root:<user> 640): the app
+          # is still running during the deploy that follows, and a restart in
+          # that time would otherwise come up without its settings. Before the
+          # user exists (the first deploy), root-only (600) as before;
+          # post_deploy.sh then sets the group.
+          APP_USER=$(printf '%s' "$NAME" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9' '-')
           ssh "${SSH_OPTS[@]}" root@vps3.marekventur.com \
-            "umask 077 && f=/var/www/$NAME/.env && cat > \$f && chown root:root \$f && chmod 600 \$f" < "$env_file"
+            "umask 077 && f=/var/www/$NAME/.env && cat > \$f && if id -u '$APP_USER' >/dev/null 2>&1; then chown root:'$APP_USER' \$f && chmod 640 \$f; else chown root:root \$f && chmod 600 \$f; fi" < "$env_file"
           echo "=== .env written to VPS ==="
           ./deploy.sh "$key_file"
