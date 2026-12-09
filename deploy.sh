@@ -42,7 +42,7 @@ RSYNC_DEST="$VPS_HOST:/var/www/$NAME"
 SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new)
 
 echo "=== Deploying to $RSYNC_DEST ==="
-rsync -avz --delete \
+rsync -avz --delete --chown=root:root \
   -e "ssh ${SSH_OPTS[*]}" \
   --exclude node_modules \
   --exclude .git \
