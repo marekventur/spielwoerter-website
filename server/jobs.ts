@@ -1,5 +1,4 @@
 import path from "path";
-import os from "os";
 import fs from "fs";
 import { Storage } from "@google-cloud/storage";
 import { getDb } from "../lib/db.js";
@@ -97,17 +96,23 @@ export async function startBackupJob() {
     if (!keyJson || !bucketName) return;
 
     try {
-      const dbPath = process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "app.db");
-      const tmpPath = path.join(os.tmpdir(), "spielwoerter-backup.db");
+      // Beside the database, not in /tmp: data/ is the one directory the
+      // app's user owns (0700). /tmp is world-readable, and on the server it
+      // is RAM. The name is fixed, so a copy left by a run that was killed is
+      // overwritten by the next run, not left for good.
+      const tmpPath = path.join(path.dirname(getDb().name), ".backup-spielwoerter.db");
 
-      // Safe snapshot of live WAL-mode DB
-      await getDb().backup(tmpPath);
+      try {
+        // Safe snapshot of live WAL-mode DB
+        await getDb().backup(tmpPath);
 
-      const storage = new Storage({ credentials: JSON.parse(keyJson) });
-      await storage.bucket(bucketName).upload(tmpPath, { destination: "app.db" });
-      fs.unlinkSync(tmpPath);
-
-      console.log(`[backup] Uploaded to gs://${bucketName}/app.db`);
+        const storage = new Storage({ credentials: JSON.parse(keyJson) });
+        await storage.bucket(bucketName).upload(tmpPath, { destination: "app.db" });
+        console.log(`[backup] Uploaded to gs://${bucketName}/app.db`);
+      } finally {
+        // The copy is a full copy of the data: remove it however this ended.
+        fs.rmSync(tmpPath, { force: true });
+      }
     } catch (err) {
       console.error("[backup] Error:", err instanceof Error ? err.message : err);
     }

@@ -9,6 +9,17 @@ let db: Database.Database | null = null;
 
 export function getDb(): Database.Database {
   if (!db) {
+    // On the server the database belongs to the app's own user, not root.
+    // Root opening it (npm run sync:pull or mail:suppressions over ssh) can
+    // leave root-owned -wal/-shm files that the app then cannot open, so
+    // root is refused here, with the command to use instead.
+    const dir = path.dirname(DB_PATH);
+    if (process.getuid?.() === 0 && fs.existsSync(dir) && fs.statSync(dir).uid !== 0) {
+      throw new Error(
+        `The database in ${dir} belongs to uid ${fs.statSync(dir).uid}, not root. Run this as its owner: ` +
+          `runuser -u "$(stat -c %U ${dir})" -- env HOME="$PWD/data" NODE_ENV=production npm run <script>`
+      );
+    }
     fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
     db = new Database(DB_PATH);
     db.pragma("journal_mode = WAL");
