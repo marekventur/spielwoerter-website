@@ -67,7 +67,7 @@ draft ──(idle, lib/promotion.ts job)──► pending_review ──► needs
 
 ### Mail guards
 
-`lib/mail-limits.ts`. Login codes are capped at 5 per address per rolling 24 h and 30 per UTC day to addresses without an account (counted in `otp_requests`, so restarts don't reset them, and applied in every environment — dev sends codes through the production Mailgun domain). A capped request answers exactly like a real send. The first global-cap trip of the day pushes an alert (`server/pushover.ts`, production only, `PUSHOVER_TOKEN`/`PUSHOVER_USER`). `mailgunSend` drops mail to `mail_suppressions`; the hourly job fills that table from Mailgun's permanent failures, and `npm run mail:suppressions -- list|pull|add|remove` manages it by hand. Codes are only logged outside production. Tests that request more than 5 codes for one address in one test will hit the cap.
+`lib/mail-limits.ts`. Login codes are capped at 5 per address per rolling 24 h and 30 per UTC day to addresses without an account (counted in `otp_requests`, so restarts don't reset them, and applied in every environment — dev sends codes through the production Mailgun domain). A capped request answers exactly like a real send. The first global-cap trip of the day posts a Herald alert (`server/herald.ts`, production only, `HERALD_TOKEN`/`HERALD_KEY`: the `spielwoerter` agent's own key, never the account key). `mailgunSend` drops mail to `mail_suppressions`; the hourly job fills that table from Mailgun's permanent failures, and `npm run mail:suppressions -- list|pull|add|remove` manages it by hand. Codes are only logged outside production. Tests that request more than 5 codes for one address in one test will hit the cap.
 
 ### Schema migrations
 
