@@ -11,6 +11,10 @@
 import { Herald } from "./vendor/herald-client/index.mjs";
 
 const TIMEOUT_MS = 5_000;
+// The server's limits. A longer title would be refused and the alert lost, so
+// it is cut here and given in full at the top of the body instead.
+const TITLE_MAX = 200;
+const BODY_MAX = 20_000;
 
 export interface Notice {
   /** One key per thing being reported: the same key updates the item instead of adding another. */
@@ -19,6 +23,12 @@ export interface Notice {
   body?: string;
   priority?: "low" | "normal" | "high" | "critical";
   group?: string;
+}
+
+function fitted<T extends { title: string; body?: string }>(n: T): T {
+  if (n.title.length <= TITLE_MAX) return { ...n, body: n.body?.slice(0, BODY_MAX) };
+  const body = n.body ? `${n.title}\n\n${n.body}` : n.title;
+  return { ...n, title: `${n.title.slice(0, TITLE_MAX - 1)}…`, body: body.slice(0, BODY_MAX) };
 }
 
 /**
@@ -45,7 +55,7 @@ export async function notify(notice: Notice): Promise<void> {
       fetch: (url: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(url, { ...init, signal: deadline }),
     });
     await Promise.race([
-      herald.post({ kind: "notice", priority: "normal", ...notice }),
+      herald.post({ kind: "notice", priority: "normal", ...fitted(notice) }),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(`timed out after ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
       }),
