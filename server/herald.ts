@@ -4,7 +4,7 @@
  * Production only, like every other outward-facing job: the dev box runs with
  * the production .env, and an alert from dev would be a false alarm. Silently
  * skipped when HERALD_TOKEN / HERALD_KEY are unset. Never throws, and gives up
- * after a few seconds: an alert must not break or slow the request that
+ * after 5 s in all: an alert must not break or slow the request that
  * triggered it. HERALD_KEY is this agent's own key (`herald agent key
  * spielwoerter`), not the account key.
  */
@@ -21,33 +21,38 @@ export interface Notice {
   group?: string;
 }
 
-let client: Herald | null | undefined;
-
-function herald(): Herald | null {
-  if (client !== undefined) return client;
+/**
+ * At most TIMEOUT_MS per notification in all. The client retries a
+ * rate-limited post after the server's retry_after (up to a minute), so the
+ * per-request abort alone would not bound it; the race does.
+ */
+export async function notify(notice: Notice): Promise<void> {
   const token = process.env.HERALD_TOKEN;
   const key = process.env.HERALD_KEY;
-  client =
-    process.env.NODE_ENV === "production" && token && key
-      ? new Herald({
-          url: process.env.HERALD_URL || "https://herald.computerthings.uk",
-          token,
-          key,
-          fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) }),
-        })
-      : null;
-  return client;
-}
-
-export async function notify(notice: Notice): Promise<void> {
-  const h = herald();
-  if (!h) {
+  if (!(process.env.NODE_ENV === "production" && token && key)) {
     console.log(`[herald] Skipped (not production or not configured): ${notice.title}`);
     return;
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await h.post({ kind: "notice", priority: "normal", ...notice });
+    const deadline = AbortSignal.timeout(TIMEOUT_MS);
+    // Built here, inside the try: a malformed HERALD_KEY throws in the
+    // constructor, and that must be logged, not become an unhandled rejection.
+    const herald = new Herald({
+      url: process.env.HERALD_URL || "https://herald.computerthings.uk",
+      token,
+      key,
+      fetch: (url: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(url, { ...init, signal: deadline }),
+    });
+    await Promise.race([
+      herald.post({ kind: "notice", priority: "normal", ...notice }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`timed out after ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
+      }),
+    ]);
   } catch (err) {
     console.error("[herald] Failed:", err instanceof Error ? err.message : err);
+  } finally {
+    clearTimeout(timer);
   }
 }
