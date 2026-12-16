@@ -9,7 +9,7 @@ import {
   recordOtpRequest,
 } from "../../lib/mail-limits.js";
 import { sendOtpEmail } from "../mailgun.js";
-import { pushover } from "../pushover.js";
+import { notify } from "../herald.js";
 
 export const authRouter = Router();
 
@@ -53,11 +53,15 @@ authRouter.post("/request-code", requestCodeLimiter, async (req, res) => {
       email: maskEmail(email),
     });
     if (outcome === "global_cap" && claimDailyAlert(db, "otp_global_cap")) {
-      void pushover(
-        `Login codes to new addresses hit today's cap (${OTP_NEW_ADDRESSES_PER_DAY}). ` +
+      void notify({
+        key: `otp-global-cap-${new Date().toISOString().slice(0, 10)}`,
+        title: `Login code cap reached (${OTP_NEW_ADDRESSES_PER_DAY} new addresses today)`,
+        body:
           "Further codes to unknown addresses are dropped until midnight UTC. " +
-          "Likely bots submitting strangers' addresses: check the [auth] lines in the pm2 log."
-      );
+          "Likely bots submitting strangers' addresses: check the `[auth]` lines in the pm2 log.",
+        priority: "high",
+        group: "Alerts",
+      });
     }
     // Indistinguishable from a real send, so the response cannot be used to
     // probe which addresses have accounts. The jitter stands in for the

@@ -36,6 +36,8 @@ jobs:
           INBOUND_SECRET: ${{ secrets.INBOUND_SECRET }}
           DISKUSSION_ADDRESS: ${{ secrets.DISKUSSION_ADDRESS }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          HERALD_TOKEN: ${{ secrets.HERALD_TOKEN }}
+          HERALD_KEY: ${{ secrets.HERALD_KEY }}
           MAILGUN_API_URL: ${{ vars.MAILGUN_API_URL }}
           MAILGUN_DOMAIN: ${{ vars.MAILGUN_DOMAIN }}
           MAILGUN_FROM: ${{ vars.MAILGUN_FROM }}
@@ -64,6 +66,7 @@ jobs:
             GCP_SERVICE_ACCOUNT_KEY GCP_BACKUP_BUCKET
             APPROVED_THIRD_PARTY_API_KEYS INBOUND_SECRET DISKUSSION_ADDRESS
             ANTHROPIC_API_KEY SUGGESTIONS_LLM_PROVIDER SUGGESTIONS_LLM_MODEL
+            HERALD_TOKEN HERALD_KEY
           )
           env_file="$RUNNER_TEMP/env"
           : > "$env_file"
