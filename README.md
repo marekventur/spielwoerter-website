@@ -43,7 +43,7 @@ Shared logic lives under `lib/` (`db.ts`, `schema.ts`, `auth.ts`, `sync.ts`).
 
 ## VPS deployment
 
-Same flow as the template: `app.config` (`NAME`, `PORT`), `./deploy.sh`, `./post_deploy.sh`, PM2 — see inline comments in those scripts.
+Same flow as the template: `app.config` (`NAME`, `PORT`), `./deploy.sh`, then `app-deploy` on the server (in the `vps-setup` repo).
 
 ## Stack (summary)
 

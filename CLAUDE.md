@@ -75,7 +75,7 @@ draft ──(idle, lib/promotion.ts job)──► pending_review ──► needs
 
 ### Production does not run as root
 
-On vps3, `pm2-root` starts the app as its own system user, `spielwoerter-de` (pm2 `uid`/`gid` in `ecosystem.config.cjs`; `post_deploy.sh` creates the user and sets ownership on every deploy):
+On vps3, `pm2-root` starts the app as its own system user, `spielwoerter-de` (pm2 `uid`/`gid`; `app-deploy`, in the `vps-setup` repo, creates the user and sets ownership on every deploy):
 
 | What | Owner and mode | The app can |
 |---|---|---|
@@ -84,8 +84,9 @@ On vps3, `pm2-root` starts the app as its own system user, `spielwoerter-de` (pm
 | `.env` | `root:spielwoerter-de` `640` | read |
 
 - Anything the app writes goes under `data/` (or a private folder in `/tmp`, as the sync job's git clone does). The backup's temporary copy is in `data/`, not `/tmp`.
-- The deploy workflow writes `.env` with that owner and mode, and derives the user name from `NAME` the same way `post_deploy.sh` does. Change one only with the other.
-- The deploy fails if the app is not running as that user afterwards, or does not answer on its port.
+- The deploy key can only upload, send `.env` and release this one app. The workflow makes `.env` from the Actions secrets; the server installs it with the release. The build runs in a sandbox and sees neither `.env` nor `data/`.
+- What the server does (port, build command) is set in `vps-setup`, `app-deploy/apps/spielwoerter.de.conf`, not in `app.config`.
+- The deploy fails if the app is not running as that user afterwards, does not answer on its port, or answers with a 5xx.
 - Scripts that open the live database (`npm run sync:pull`, `mail:suppressions`) must run as the app user: `runuser -u spielwoerter-de -- env HOME="$PWD/data" NODE_ENV=production npm run <script>`. `lib/db.ts` refuses root whenever the folder holding the database belongs to another user.
 
 ## Conventions
