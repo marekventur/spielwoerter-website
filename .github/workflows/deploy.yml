@@ -33,6 +33,9 @@ jobs:
   deploy:
     needs: verify
     runs-on: ubuntu-latest
+    # The secrets live in this environment, not on the repository, and only
+    # main may deploy to it: a workflow run from any other branch gets none.
+    environment: production
     steps:
       # A fresh checkout, and no npm here: the server builds the app itself.
       - name: Checkout
