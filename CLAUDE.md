@@ -47,7 +47,7 @@ React Router v7 (framework mode) mounted as middleware in an Express app (`serve
 
 ### The words table is a cache, not the source of truth
 
-The wordlists live in the separate **spielwoerter** GitHub repo (3 JSONL files: accepted/uncertain/rejected, plus REGELN.md). An hourly production job (`server/jobs.ts` → `lib/sync.ts`) **pushes** approved suggestions to that repo and **pulls** the lists back, which *deletes and rebuilds* the local `words` table and re-derives the `remove`-action blocklist rows in `rejected_words`. Consequence: never edit `words.in_list` directly to make a permanent change — it will be overwritten within the hour. All permanent changes flow through `suggestions` rows.
+The wordlists live in the separate **spielwoerter** GitHub repo (3 JSONL files: accepted/uncertain/rejected, plus REGELN.md). An hourly production job (`server/jobs.ts` → `lib/sync.ts`) **pushes** approved suggestions to that repo and, whenever that repo's `main` has a new commit (its own push or a direct edit on GitHub; `list_version` holds the last one pulled), **pulls** the lists back, which *deletes and rebuilds* the local `words` table and re-derives the `remove`-action blocklist rows in `rejected_words`. Consequence: never edit `words.in_list` directly to make a permanent change — it will be overwritten within the hour. All permanent changes flow through `suggestions` rows.
 
 ### Suggestion lifecycle
 

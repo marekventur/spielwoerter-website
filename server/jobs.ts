@@ -3,7 +3,7 @@ import fs from "fs";
 import { Storage } from "@google-cloud/storage";
 import { getDb } from "../lib/db.js";
 import { promoteEligibleDrafts } from "../lib/promotion.js";
-import { syncPull, syncPush } from "../lib/sync.js";
+import { syncLists } from "../lib/sync.js";
 import { applyPermanentFailures } from "../lib/mail-limits.js";
 import { fetchPermanentFailures, sendDigestEmails } from "./mailgun.js";
 import { sweepUnmailedPosts } from "./topic-mail.js";
@@ -68,9 +68,7 @@ export function startSyncJob() {
     if (!githubRepo || !githubToken) return;
 
     try {
-      const { pushed, digestUsers } = await syncPush(getDb(), githubRepo, githubToken);
-      if (pushed > 0) await syncPull(getDb(), githubRepo);
-      await sendDigestEmails(digestUsers);
+      await syncLists(getDb(), githubRepo, githubToken, sendDigestEmails);
     } catch (err) {
       console.error("[sync job] Error:", err instanceof Error ? err.message : err);
     }
