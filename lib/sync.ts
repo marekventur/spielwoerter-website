@@ -307,10 +307,15 @@ export async function syncPush(
       ].filter(Boolean).join(", ");
       const msg = `community: ${parts}`;
       git(`add wordlist_accepted.jsonl wordlist_uncertain.jsonl wordlist_rejected.jsonl`);
-      git(`commit -m ${JSON.stringify(msg)}`);
-      git(`push origin HEAD:${branch}`);
-
-      console.log(`[sync push] Committed ${unsynced.length} change(s).`);
+      // Nothing staged: a direct edit already made these changes, and an empty
+      // commit would fail. The suggestions are done, so mark them synced below.
+      if (git("diff --cached --name-only").toString().trim()) {
+        git(`commit -m ${JSON.stringify(msg)}`);
+        git(`push origin HEAD:${branch}`);
+        console.log(`[sync push] Committed ${unsynced.length} change(s).`);
+      } else {
+        console.log(`[sync push] ${unsynced.length} change(s) already in the lists.`);
+      }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -400,7 +405,8 @@ export async function syncPush(
  * Push, pull, digest emails. A failed push throws before the pull, so approved
  * changes already visible on the site are not reset; they stay unsynced and are
  * retried next time. A failed pull is only logged: syncPush has already marked
- * the digests as sent, so they must still go out.
+ * the digests as sent, so they must still go out. Outside production there is no
+ * pull, just as syncPush does nothing there; `npm run sync:pull` does it by hand.
  */
 export async function syncLists(
   db: Database.Database,
@@ -409,10 +415,12 @@ export async function syncLists(
   sendDigests: (users: DigestUser[]) => Promise<unknown>
 ): Promise<{ pushed: number }> {
   const { pushed, digestUsers } = await syncPush(db, githubRepo, githubToken);
-  try {
-    await syncPullIfChanged(db, githubRepo, githubToken);
-  } catch (err) {
-    console.error("[sync pull] Error:", err instanceof Error ? err.message : err);
+  if (process.env.NODE_ENV === "production") {
+    try {
+      await syncPullIfChanged(db, githubRepo, githubToken);
+    } catch (err) {
+      console.error("[sync pull] Error:", err instanceof Error ? err.message : err);
+    }
   }
   await sendDigests(digestUsers);
   return { pushed };

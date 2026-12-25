@@ -1,6 +1,10 @@
 /** Edits made directly in the list repo reach the words table without a push (lib/sync.ts). */
 import { test, expect } from "@playwright/test";
 import Database from "better-sqlite3";
+import { execFileSync } from "child_process";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { initSchema } from "../../lib/schema";
 import { MIN_ACCEPTED, syncLists } from "../../lib/sync";
 
@@ -41,6 +45,13 @@ const listOf = (db: Database.Database, word: string) =>
 const version = (db: Database.Database) =>
   (db.prepare("SELECT ref FROM list_version").get() as { ref: string }).ref;
 
+function approveRemoval(db: Database.Database, word: string) {
+  db.prepare("INSERT INTO users (id, email) VALUES (99, 'push@test.example')").run();
+  db.prepare(
+    "INSERT INTO suggestions (user_id, word, action, status) VALUES (99, ?, 'remove', 'moderator_approved')"
+  ).run(word);
+}
+
 /** Runs a sync and reports how often the digest sender was called. */
 async function sync(db: Database.Database) {
   let digests = 0;
@@ -49,6 +60,12 @@ async function sync(db: Database.Database) {
   });
   return { ...result, digests };
 }
+
+// The sync only runs in production. GitHub is stubbed in every test here, and
+// the one test that reaches git redirects github.com to a local repo.
+test.beforeEach(() => {
+  process.env.NODE_ENV = "production";
+});
 
 test.afterEach(() => {
   globalThis.fetch = realFetch;
@@ -84,18 +101,58 @@ test("a failed pull keeps the old words, still sends digests, and is retried", a
 
 test("a failed push skips the pull and leaves the approved change waiting", async () => {
   const db = newDb();
-  db.prepare("INSERT INTO users (id, email) VALUES (99, 'push@test.example')").run();
-  db.prepare(
-    "INSERT INTO suggestions (user_id, word, action, status) VALUES (99, 'altwort', 'remove', 'moderator_approved')"
-  ).run();
+  approveRemoval(db, "altwort");
   // As delete_word in the MCP server does: the change is on the site before the push.
   db.prepare("UPDATE words SET in_list = 'rejected' WHERE word = 'altwort'").run();
   const urls = stubGitHub({ commit: NEW, accepted: "altwort", failOn: "/main/wordlist_" });
 
-  // syncPush only runs in production; the failing download stops it before git.
-  process.env.NODE_ENV = "production";
+  // The failing download stops syncPush before git.
   await expect(sync(db)).rejects.toThrow(/Failed to fetch/);
   expect(listOf(db, "altwort")).toBe("rejected");
   expect(urls.some((u) => u.includes("api.github.com"))).toBe(false);
   expect(db.prepare("SELECT synced_at FROM suggestions").get()).toEqual({ synced_at: null });
+});
+
+test("an approved change that a direct edit already made is marked synced without a commit", async () => {
+  const db = newDb();
+  approveRemoval(db, "altwort");
+  stubGitHub({ commit: NEW, accepted: "neuwort", rejected: "altwort" });
+
+  // A local stand-in for the list repo, holding the same lists as the stub.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-pull-test-"));
+  const origin = path.join(dir, "test", "none.git");
+  const git = (...args: string[]) => execFileSync("git", args, { stdio: "pipe" }).toString().trim();
+  const gitConfig = {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.file://${dir}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://x-access-token:token@github.com/",
+  };
+  try {
+    git("init", "-q", "-b", "main", origin);
+    fs.writeFileSync(path.join(origin, "wordlist_accepted.jsonl"), `${FILLER}\n${entry("neuwort")}\n`);
+    fs.writeFileSync(path.join(origin, "wordlist_uncertain.jsonl"), "\n");
+    fs.writeFileSync(path.join(origin, "wordlist_rejected.jsonl"), `${entry("altwort")}\n`);
+    git("-C", origin, "add", ".");
+    git("-C", origin, "-c", "user.name=t", "-c", "user.email=t@test.example", "commit", "-qm", "lists");
+    const before = git("-C", origin, "rev-parse", "main");
+    Object.assign(process.env, gitConfig);
+
+    expect(await sync(db)).toEqual({ pushed: 1, digests: 1 });
+    expect(git("-C", origin, "rev-parse", "main")).toBe(before);
+    expect(db.prepare("SELECT synced_at FROM suggestions").get()).not.toEqual({ synced_at: null });
+    expect(listOf(db, "altwort")).toBe("rejected");
+    expect(version(db)).toBe(NEW);
+  } finally {
+    for (const key of Object.keys(gitConfig)) delete process.env[key];
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("outside production nothing is pulled", async () => {
+  process.env.NODE_ENV = "development";
+  const db = newDb();
+  const urls = stubGitHub({ commit: NEW, accepted: "neuwort" });
+  expect(await sync(db)).toEqual({ pushed: 0, digests: 1 });
+  expect(urls).toEqual([]);
+  expect(listOf(db, "altwort")).toBe("accepted");
 });
