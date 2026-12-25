@@ -129,16 +129,22 @@ export async function syncPull(
     `INSERT OR IGNORE INTO rejected_words (word, action) VALUES (?, 'remove')`
   );
 
+  // A hand-written line may leave out optional fields; better-sqlite3 throws on
+  // a missing named parameter, which would block every pull.
+  const optional = { description: null, base: null, source: null, verified_by: null };
+  const insertWord = (w: JsonlWord, in_list: string) =>
+    insert.run({ ...optional, ...w, in_list, normalised: normalise(w.word) });
+
   db.transaction(() => {
     db.prepare("DELETE FROM words").run();
     // Only 'remove' rows are re-derived from the rejected wordlist below;
     // blocklist entries from rejected add/change suggestions must survive.
     db.prepare("DELETE FROM rejected_words WHERE action = 'remove'").run();
 
-    for (const w of accepted) insert.run({ ...w, in_list: "accepted", normalised: normalise(w.word) });
-    for (const w of uncertain) insert.run({ ...w, in_list: "uncertain", normalised: normalise(w.word) });
+    for (const w of accepted) insertWord(w, "accepted");
+    for (const w of uncertain) insertWord(w, "uncertain");
     for (const w of rejected) {
-      insert.run({ ...w, in_list: "rejected", normalised: normalise(w.word) });
+      insertWord(w, "rejected");
       insertRejectedWord.run(w.word);
     }
     db.prepare("INSERT OR REPLACE INTO list_version (id, ref) VALUES (1, ?)").run(ref);
@@ -253,6 +259,10 @@ export async function syncPush(
         const hasDesc = payload.description !== undefined;
         const hasBase = payload.base !== undefined;
         if (!hasDesc && !hasBase) continue;
+        if (!accepted.some((w) => w.word === s.word) && !uncertain.some((w) => w.word === s.word)) {
+          console.warn(`[sync push] Change to "${s.word}" dropped: not in the accepted or uncertain list.`);
+          continue;
+        }
         const apply = (list: JsonlWord[]): JsonlWord[] => {
           const i = list.findIndex((w) => w.word === s.word);
           if (i === -1) return list;
@@ -307,14 +317,15 @@ export async function syncPush(
       ].filter(Boolean).join(", ");
       const msg = `community: ${parts}`;
       git(`add wordlist_accepted.jsonl wordlist_uncertain.jsonl wordlist_rejected.jsonl`);
-      // Nothing staged: a direct edit already made these changes, and an empty
-      // commit would fail. The suggestions are done, so mark them synced below.
+      // Nothing staged: a direct edit already made these changes (or their word is
+      // gone, logged above), and an empty commit would fail. The suggestions are
+      // done, so mark them synced below.
       if (git("diff --cached --name-only").toString().trim()) {
         git(`commit -m ${JSON.stringify(msg)}`);
         git(`push origin HEAD:${branch}`);
         console.log(`[sync push] Committed ${unsynced.length} change(s).`);
       } else {
-        console.log(`[sync push] ${unsynced.length} change(s) already in the lists.`);
+        console.log(`[sync push] ${unsynced.length} change(s) left the lists as they are.`);
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
