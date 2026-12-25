@@ -99,11 +99,13 @@ function insertSorted(list: JsonlWord[], entry: JsonlWord): JsonlWord[] {
 
 // ── syncPull ─────────────────────────────────────────────────────────────────
 
+/** `ref` is a branch or a commit; it is stored as what the words table was built from. */
 export async function syncPull(
   db: Database.Database,
-  githubRepo: string
+  githubRepo: string,
+  ref = "main"
 ): Promise<void> {
-  const base = `${GITHUB_RAW}/${githubRepo}/main`;
+  const base = `${GITHUB_RAW}/${githubRepo}/${ref}`;
 
   console.log(`Fetching wordlists from github.com/${githubRepo}…`);
 
@@ -139,11 +141,39 @@ export async function syncPull(
       insert.run({ ...w, in_list: "rejected", normalised: normalise(w.word) });
       insertRejectedWord.run(w.word);
     }
+    db.prepare("INSERT OR REPLACE INTO list_version (id, ref) VALUES (1, ?)").run(ref);
   })();
 
   console.log(
     `Done. ${accepted.length + uncertain.length + rejected.length} words loaded.`
   );
+}
+
+/**
+ * Pulls only when the list repo's main has a commit the words table was not
+ * built from: our own push, or an edit made directly on GitHub.
+ */
+export async function syncPullIfChanged(
+  db: Database.Database,
+  githubRepo: string,
+  githubToken: string
+): Promise<boolean> {
+  const res = await fetch(`https://api.github.com/repos/${githubRepo}/commits/main`, {
+    headers: {
+      Accept: "application/vnd.github.sha",
+      Authorization: `Bearer ${githubToken}`,
+    },
+  });
+  if (!res.ok) throw new Error(`Failed to read the latest list commit: ${res.status}`);
+  const latest = (await res.text()).trim();
+  if (!/^[0-9a-f]{40}$/.test(latest)) throw new Error("Unexpected answer for the latest list commit");
+
+  const current = db.prepare("SELECT ref FROM list_version WHERE id = 1").get() as
+    | { ref: string }
+    | undefined;
+  if (current?.ref === latest) return false;
+  await syncPull(db, githubRepo, latest);
+  return true;
 }
 
 // ── syncPush ─────────────────────────────────────────────────────────────────
@@ -362,4 +392,28 @@ export async function syncPush(
   }
 
   return { pushed: unsynced.length, digestUsers: Array.from(byUser.values()) };
+}
+
+// ── Full sync ────────────────────────────────────────────────────────────────
+
+/**
+ * Push, pull, digest emails. A failed push throws before the pull, so approved
+ * changes already visible on the site are not reset; they stay unsynced and are
+ * retried next time. A failed pull is only logged: syncPush has already marked
+ * the digests as sent, so they must still go out.
+ */
+export async function syncLists(
+  db: Database.Database,
+  githubRepo: string,
+  githubToken: string,
+  sendDigests: (users: DigestUser[]) => Promise<unknown>
+): Promise<{ pushed: number }> {
+  const { pushed, digestUsers } = await syncPush(db, githubRepo, githubToken);
+  try {
+    await syncPullIfChanged(db, githubRepo, githubToken);
+  } catch (err) {
+    console.error("[sync pull] Error:", err instanceof Error ? err.message : err);
+  }
+  await sendDigests(digestUsers);
+  return { pushed };
 }

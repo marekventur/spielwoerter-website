@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { getDb } from "../../lib/db.js";
-import { syncPull, syncPush } from "../../lib/sync.js";
+import { syncLists } from "../../lib/sync.js";
 import { requireModerator } from "../http-auth.js";
 import { sendDigestEmails } from "../mailgun.js";
 
@@ -18,9 +18,7 @@ syncPushRouter.post("/push", async (req, res) => {
   }
 
   try {
-    const { pushed, digestUsers } = await syncPush(getDb(), githubRepo, githubToken);
-    if (pushed > 0) await syncPull(getDb(), githubRepo);
-    await sendDigestEmails(digestUsers);
+    const { pushed } = await syncLists(getDb(), githubRepo, githubToken, sendDigestEmails);
     res.json({ ok: true, pushed });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

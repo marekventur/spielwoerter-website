@@ -151,6 +151,12 @@ export function initSchema(db: Database.Database): void {
       source TEXT NOT NULL CHECK (source IN ('mailgun', 'manual')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- One row: the list repo's commit the words table was last built from.
+    CREATE TABLE IF NOT EXISTS list_version (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      ref TEXT NOT NULL
+    );
   `);
 
   // Migrations: add columns if missing

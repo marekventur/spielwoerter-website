@@ -1,0 +1,101 @@
+/** Edits made directly in the list repo reach the words table without a push (lib/sync.ts). */
+import { test, expect } from "@playwright/test";
+import Database from "better-sqlite3";
+import { initSchema } from "../../lib/schema";
+import { MIN_ACCEPTED, syncLists } from "../../lib/sync";
+
+const OLD = "a".repeat(40);
+const NEW = "b".repeat(40);
+const realFetch = globalThis.fetch;
+const realEnv = process.env.NODE_ENV;
+
+const entry = (word: string) =>
+  JSON.stringify({ word, description: null, base: null, source: null, verified_by: null });
+const FILLER = Array.from({ length: MIN_ACCEPTED }, (_, i) => entry(`wort${i}`)).join("\n");
+
+/** Serves the list repo at `commit`; returns the URLs requested. */
+function stubGitHub(opts: { commit: string; accepted: string; rejected?: string; failOn?: string }) {
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    urls.push(url);
+    if (opts.failOn && url.includes(opts.failOn)) return new Response("", { status: 500 });
+    if (url.includes("api.github.com")) return new Response(opts.commit);
+    if (url.includes("wordlist_accepted")) return new Response(`${FILLER}\n${entry(opts.accepted)}\n`);
+    if (url.includes("wordlist_rejected") && opts.rejected) return new Response(entry(opts.rejected));
+    return new Response("");
+  }) as typeof fetch;
+  return urls;
+}
+
+function newDb() {
+  const db = new Database(":memory:");
+  initSchema(db);
+  db.prepare("INSERT INTO words (word, in_list) VALUES ('altwort', 'accepted')").run();
+  db.prepare("INSERT INTO list_version (id, ref) VALUES (1, ?)").run(OLD);
+  return db;
+}
+const listOf = (db: Database.Database, word: string) =>
+  (db.prepare("SELECT in_list FROM words WHERE word = ?").get(word) as { in_list: string } | undefined)
+    ?.in_list;
+const version = (db: Database.Database) =>
+  (db.prepare("SELECT ref FROM list_version").get() as { ref: string }).ref;
+
+/** Runs a sync and reports how often the digest sender was called. */
+async function sync(db: Database.Database) {
+  let digests = 0;
+  const result = await syncLists(db, "test/none", "token", async () => {
+    digests++;
+  });
+  return { ...result, digests };
+}
+
+test.afterEach(() => {
+  globalThis.fetch = realFetch;
+  process.env.NODE_ENV = realEnv;
+});
+
+test("nothing pushed, list changed: pulls exactly that commit, once", async () => {
+  const db = newDb();
+  const urls = stubGitHub({ commit: NEW, accepted: "neuwort", rejected: "altwort" });
+
+  expect(await sync(db)).toEqual({ pushed: 0, digests: 1 });
+  expect(listOf(db, "neuwort")).toBe("accepted");
+  expect(listOf(db, "altwort")).toBe("rejected");
+  expect(version(db)).toBe(NEW);
+  expect(urls.filter((u) => u.includes(`/test/none/${NEW}/wordlist_`))).toHaveLength(3);
+
+  urls.length = 0;
+  await sync(db);
+  expect(urls).toEqual(["https://api.github.com/repos/test/none/commits/main"]);
+});
+
+test("a failed pull keeps the old words, still sends digests, and is retried", async () => {
+  const db = newDb();
+  stubGitHub({ commit: NEW, accepted: "neuwort", failOn: "wordlist_rejected" });
+  expect((await sync(db)).digests).toBe(1);
+  expect(listOf(db, "altwort")).toBe("accepted");
+  expect(version(db)).toBe(OLD);
+
+  stubGitHub({ commit: NEW, accepted: "neuwort" });
+  await sync(db);
+  expect(listOf(db, "neuwort")).toBe("accepted");
+});
+
+test("a failed push skips the pull and leaves the approved change waiting", async () => {
+  const db = newDb();
+  db.prepare("INSERT INTO users (id, email) VALUES (99, 'push@test.example')").run();
+  db.prepare(
+    "INSERT INTO suggestions (user_id, word, action, status) VALUES (99, 'altwort', 'remove', 'moderator_approved')"
+  ).run();
+  // As delete_word in the MCP server does: the change is on the site before the push.
+  db.prepare("UPDATE words SET in_list = 'rejected' WHERE word = 'altwort'").run();
+  const urls = stubGitHub({ commit: NEW, accepted: "altwort", failOn: "/main/wordlist_" });
+
+  // syncPush only runs in production; the failing download stops it before git.
+  process.env.NODE_ENV = "production";
+  await expect(sync(db)).rejects.toThrow(/Failed to fetch/);
+  expect(listOf(db, "altwort")).toBe("rejected");
+  expect(urls.some((u) => u.includes("api.github.com"))).toBe(false);
+  expect(db.prepare("SELECT synced_at FROM suggestions").get()).toEqual({ synced_at: null });
+});
