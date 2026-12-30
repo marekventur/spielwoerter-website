@@ -1,6 +1,7 @@
 import path from "path";
 import fs from "fs";
 import { Storage } from "@google-cloud/storage";
+import { uploadBackup } from "../lib/backup-upload.js";
 import { getDb } from "../lib/db.js";
 import { promoteEligibleDrafts } from "../lib/promotion.js";
 import { syncLists } from "../lib/sync.js";
@@ -104,8 +105,8 @@ export async function startBackupJob() {
         // Safe snapshot of live WAL-mode DB
         await getDb().backup(tmpPath);
 
-        const storage = new Storage({ credentials: JSON.parse(keyJson) });
-        await storage.bucket(bucketName).upload(tmpPath, { destination: "app.db" });
+        const bucket = new Storage({ credentials: JSON.parse(keyJson) }).bucket(bucketName);
+        await uploadBackup(bucket, getDb(), tmpPath);
         console.log(`[backup] Uploaded to gs://${bucketName}/app.db`);
       } finally {
         // The copy is a full copy of the data: remove it however this ended.
