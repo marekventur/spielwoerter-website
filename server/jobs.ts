@@ -1,6 +1,7 @@
 import path from "path";
 import fs from "fs";
 import { Storage } from "@google-cloud/storage";
+import { uploadBackup } from "../lib/backup-upload.js";
 import { getDb } from "../lib/db.js";
 import { promoteEligibleDrafts } from "../lib/promotion.js";
 import { syncLists } from "../lib/sync.js";
@@ -105,20 +106,7 @@ export async function startBackupJob() {
         await getDb().backup(tmpPath);
 
         const bucket = new Storage({ credentials: JSON.parse(keyJson) }).bucket(bucketName);
-
-        // This runs at every start, so a server that comes up with an empty or
-        // broken database would replace the good backup at once. Less than half
-        // the size of the last one: put it beside that one and fail. If it is
-        // right, set BACKUP_ALLOW_SMALLER=yes for one start.
-        const last = bucket.file("app.db");
-        const lastSize = (await last.exists())[0] ? Number((await last.getMetadata())[0].size) : 0;
-        const size = fs.statSync(tmpPath).size;
-        if (size < lastSize / 2 && process.env.BACKUP_ALLOW_SMALLER !== "yes") {
-          await bucket.upload(tmpPath, { destination: "app.db.too-small" });
-          throw new Error(`${size} bytes, but the last backup has ${lastSize}: kept that one, uploaded this as app.db.too-small`);
-        }
-
-        await bucket.upload(tmpPath, { destination: "app.db" });
+        await uploadBackup(bucket, getDb(), tmpPath);
         console.log(`[backup] Uploaded to gs://${bucketName}/app.db`);
       } finally {
         // The copy is a full copy of the data: remove it however this ended.
